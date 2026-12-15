@@ -63,6 +63,14 @@ public:
     std::vector<CountingEvent> get_events(
         const std::string& camera_id,
         std::size_t limit = 1000) const;
+    DailyOccupancySummary get_daily_summary(
+        const std::string& camera_id,
+        const std::string& reporting_date = "") const;
+    std::string get_reporting_date(
+        const std::string& camera_id,
+        std::int64_t timestamp_ms) const;
+    AggregatedDailyOccupancySummary get_aggregated_daily_summary(
+        const std::string& reporting_date = "") const;
 
 private:
     struct ArbitrationRecord {

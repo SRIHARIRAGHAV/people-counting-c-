@@ -127,7 +127,8 @@ void PeopleCountingProcessor::configure_camera(const CameraCountingConfig& camer
         camera_config.camera_id,
         camera_config.opening_occupancy,
         camera_config.allow_negative_occupancy,
-        camera_config.session_only);
+        camera_config.session_only,
+        camera_config.daily_reporting);
 }
 
 void PeopleCountingProcessor::remove_camera(const std::string& camera_id) {
@@ -460,6 +461,23 @@ std::vector<CountingEvent> PeopleCountingProcessor::get_events(
     const std::string& camera_id,
     std::size_t limit) const {
     return occupancy_manager_->get_events(camera_id, limit);
+}
+
+DailyOccupancySummary PeopleCountingProcessor::get_daily_summary(
+    const std::string& camera_id,
+    const std::string& reporting_date) const {
+    return occupancy_manager_->get_daily_summary(camera_id, reporting_date);
+}
+
+std::string PeopleCountingProcessor::get_reporting_date(
+    const std::string& camera_id,
+    std::int64_t timestamp_ms) const {
+    return occupancy_manager_->get_reporting_date(camera_id, timestamp_ms);
+}
+
+AggregatedDailyOccupancySummary PeopleCountingProcessor::get_aggregated_daily_summary(
+    const std::string& reporting_date) const {
+    return occupancy_manager_->get_aggregated_daily_summary(reporting_date);
 }
 
 } // namespace safelens::people_counting

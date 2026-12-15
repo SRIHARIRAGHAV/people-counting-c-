@@ -9,13 +9,12 @@ and exposes a host-neutral adapter boundary for later SafeLensAI integration.
 
 - Core single/multi-line counting, direction confirmation, duplicate prevention, polygon
   occupancy, active-track state, multi-camera isolation, and optional SQLite
-  persistence are implemented.
+  persistence, and timezone-aware daily reporting are implemented.
 - Detection, camera capture, scheduling, inference, and event synchronization
   remain host responsibilities.
 - The module does not claim to implement a real SafeLensAI `PostProcessor` or
   to use private SafeLensAI interfaces.
-- C++ compilation and tests are **NOT TESTED** in this environment because no
-  CMake or C++ compiler is installed.
+- C++ compilation and tests are verified with CMake and CTest.
 
 ## Build
 
@@ -71,6 +70,42 @@ the two forms is rejected because ownership would otherwise be ambiguous.
 
 Each camera may configure one legacy `line` object or a `lines` array. Every
 line requires a unique `line_id`; emitted line events include that ID.
+
+### Daily reporting
+
+Each camera can configure timezone-aware reporting:
+
+```json
+{
+  "camera_id": "camera-01",
+  "daily_reset": {
+    "enabled": true,
+    "timezone": "America/New_York",
+    "reset_time": "00:00"
+  }
+}
+```
+
+`timezone` uses the system TZif database, with a fixed-offset fallback for
+`Asia/Kolkata` when the database is unavailable. `reset_time` uses `HH:MM`
+format. Reporting dates are calculated from precise UTC event timestamps and
+include daylight-saving transitions.
+
+`OccupancyManager`, `PeopleCountingProcessor`, and
+`SafeLensPeopleCountingPostProcessor` expose:
+
+- `get_daily_summary(camera_id, reporting_date)` for a camera; omit the date
+  for the current reporting date.
+- `get_reporting_date(camera_id, timestamp_ms)` for explicit conversion.
+- `get_aggregated_daily_summary(reporting_date)` across cameras. When a date
+  is omitted, each camera contributes to its own current reporting date.
+
+Daily summaries contain entry count, exit count, and net occupancy change.
+Historical summaries are calculated from existing persisted events, so no
+separate reporting database or schema migration is required. C++ polygon
+entry/exit events are included in daily totals because the C++ implementation
+supports polygon counting; the Python reference currently has no polygon
+implementation.
 
 The host must provide the actual SafeLensAI conversion and event submission
 code. See `SAFELENSAI_INTEGRATION_GAPS.md`.

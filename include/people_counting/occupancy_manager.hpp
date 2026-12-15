@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <condition_variable>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -18,6 +19,8 @@ struct sqlite3;
 #endif
 
 namespace safelens::people_counting {
+
+struct TimeZoneInfo;
 
 /**
  * Port of Python counting/unique_person_counter.py (UniquePersonCounter).
@@ -58,7 +61,8 @@ public:
         const std::string& camera_id,
         int opening_occupancy = 0,
         bool allow_negative_occupancy = false,
-        bool session_only = false);
+        bool session_only = false,
+        DailyReportingConfig daily_reporting = {});
 
     void remove_camera(const std::string& camera_id);
 
@@ -88,9 +92,17 @@ public:
     std::vector<CountingEvent> get_events(
         const std::string& camera_id,
         std::size_t limit = 1000) const;
+    DailyOccupancySummary get_daily_summary(
+        const std::string& camera_id,
+        const std::string& reporting_date = "") const;
+    std::string get_reporting_date(
+        const std::string& camera_id,
+        std::int64_t timestamp_ms) const;
+    AggregatedDailyOccupancySummary get_aggregated_daily_summary(
+        const std::string& reporting_date = "") const;
 
     std::string last_persistence_error() const;
-    void flush_persistence();
+    void flush_persistence() const;
 
     void reset_camera(const std::string& camera_id, int opening_occupancy = -1);
     void reset_all();
@@ -105,6 +117,9 @@ private:
         int session_exits = 0;
         bool allow_negative = false;
         bool session_only = false;
+        DailyReportingConfig daily_reporting{};
+        std::shared_ptr<const TimeZoneInfo> reporting_timezone{};
+        int reporting_reset_minutes = 0;
         std::vector<int> active_track_ids{};
         int unique_people_count = 0;
         std::unordered_map<std::string, RegionOccupancyState> regions{};
@@ -119,6 +134,7 @@ private:
         int total_entries = 0;
         int total_exits = 0;
         bool session_only = false;
+        std::string reporting_date{};
     };
 
     struct PersistenceCommand {
@@ -142,14 +158,20 @@ private:
 
     OccupancySnapshot build_snapshot_locked(const CameraLedger& ledger) const;
     std::string generate_event_id_locked();
+    static std::string reporting_date_for(
+        const CameraLedger& ledger,
+        std::int64_t timestamp_ms);
+    DailyOccupancySummary build_daily_summary_locked(
+        const CameraLedger& ledger,
+        const std::string& reporting_date) const;
 
     mutable std::mutex mutex_{};
     mutable std::mutex persistence_mutex_{};
-    std::condition_variable persistence_cv_{};
-    std::deque<PersistenceCommand> persistence_queue_{};
+    mutable std::condition_variable persistence_cv_{};
+    mutable std::deque<PersistenceCommand> persistence_queue_{};
     std::thread persistence_thread_{};
     bool stop_persistence_ = false;
-    bool persistence_busy_ = false;
+    mutable bool persistence_busy_ = false;
     std::string persistence_error_{};
     std::string persistence_path_{};
     std::unordered_map<std::string, CameraLedger> cameras_{};

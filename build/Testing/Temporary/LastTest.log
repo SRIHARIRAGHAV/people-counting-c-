@@ -1,0 +1,20 @@
+Start testing: Dec 15 14:57 IST
+----------------------------------------------------------
+1/1 Testing: people_counting_tests
+1/1 Test: people_counting_tests
+Command: "/home/prodisyn_innovations/hari/people-counting-c++/build/people_counting_tests"
+Directory: /home/prodisyn_innovations/hari/people-counting-c++/build
+"people_counting_tests" start time: Dec 15 14:57 IST
+Output:
+----------------------------------------------------------
+deterministic average frame processing: 4.63867 us (10000 frames)
+people_counting_tests: PASS
+<end of output>
+Test time =   0.15 sec
+----------------------------------------------------------
+Test Passed.
+"people_counting_tests" end time: Dec 15 14:57 IST
+"people_counting_tests" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 15 14:57 IST

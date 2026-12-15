@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import sys
 
-REFERENCE = Path(r"C:\SA\people_count\People_Counting")
 TEST_DIR = Path(__file__).resolve().parent
+REFERENCE = Path(
+    os.environ.get(
+        "PEOPLE_COUNTING_REFERENCE",
+        TEST_DIR.parent.parent / "people-counting",
+    )
+).resolve()
 if not REFERENCE.is_dir():
     raise SystemExit(f"Python reference missing: {REFERENCE}")
 sys.path.insert(0, str(REFERENCE))

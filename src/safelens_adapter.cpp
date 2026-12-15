@@ -206,6 +206,24 @@ AggregatedOccupancy SafeLensPeopleCountingPostProcessor::get_aggregated_occupanc
     return processor_.get_aggregated_occupancy();
 }
 
+DailyOccupancySummary SafeLensPeopleCountingPostProcessor::get_daily_summary(
+    const std::string& camera_id,
+    const std::string& reporting_date) const {
+    return processor_.get_daily_summary(camera_id, reporting_date);
+}
+
+std::string SafeLensPeopleCountingPostProcessor::get_reporting_date(
+    const std::string& camera_id,
+    std::int64_t timestamp_ms) const {
+    return processor_.get_reporting_date(camera_id, timestamp_ms);
+}
+
+AggregatedDailyOccupancySummary
+SafeLensPeopleCountingPostProcessor::get_aggregated_daily_summary(
+    const std::string& reporting_date) const {
+    return processor_.get_aggregated_daily_summary(reporting_date);
+}
+
 std::string SafeLensPeopleCountingPostProcessor::last_persistence_error() const {
     return processor_.last_persistence_error();
 }

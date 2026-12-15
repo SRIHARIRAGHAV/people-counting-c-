@@ -216,6 +216,12 @@ struct DuplicatePreventionConfig {
     double cooldown_seconds = 3.0;
 };
 
+struct DailyReportingConfig {
+    bool enabled = true;
+    std::string timezone = "Asia/Kolkata";
+    std::string reset_time = "00:00";
+};
+
 struct CameraCountingConfig {
     std::string camera_id = "camera_01";
     int opening_occupancy = 0;
@@ -227,6 +233,7 @@ struct CameraCountingConfig {
     std::vector<PolygonRegionConfig> polygons{};
     TrackerConfig tracking{};
     DuplicatePreventionConfig duplicate_prevention{};
+    DailyReportingConfig daily_reporting{};
 };
 
 struct PeopleCountingConfig {
@@ -281,6 +288,24 @@ struct AggregatedOccupancy {
     int total_active_tracks = 0;
 };
 
+struct DailyOccupancySummary {
+    std::string reporting_date{};
+    int entries = 0;
+    int exits = 0;
+    int net_occupancy_change = 0;
+    std::string timezone{};
+    std::string reset_time{};
+};
+
+struct AggregatedDailyOccupancySummary {
+    std::string reporting_date{};
+    int entries = 0;
+    int exits = 0;
+    int net_occupancy_change = 0;
+    int camera_count = 0;
+    std::vector<DailyOccupancySummary> cameras{};
+};
+
 struct CountingResult {
     std::string camera_id{};
     std::uint64_t frame_id = 0;
@@ -309,8 +334,10 @@ inline std::string format_utc_iso8601(std::int64_t timestamp_ms) {
 #else
     gmtime_r(&secs, &tm_utc);
 #endif
+    const std::int64_t milliseconds = timestamp_ms % 1000;
     std::ostringstream oss;
-    oss << std::put_time(&tm_utc, "%Y-%m-%dT%H:%M:%SZ");
+    oss << std::put_time(&tm_utc, "%Y-%m-%dT%H:%M:%S.")
+        << std::setfill('0') << std::setw(3) << milliseconds << 'Z';
     return oss.str();
 }
 

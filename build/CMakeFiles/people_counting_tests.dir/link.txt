@@ -1,0 +1,1 @@
+/usr/bin/c++ CMakeFiles/people_counting_tests.dir/tests/test_people_counting.cpp.o -o people_counting_tests  libpeople_counting.a /usr/lib/x86_64-linux-gnu/libsqlite3.so 

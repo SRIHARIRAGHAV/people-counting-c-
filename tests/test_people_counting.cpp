@@ -386,6 +386,7 @@ void test_multi_camera_and_adapter() {
 
     adapter.process("b", {detection(1, 10)}, 100, 100, 1000);
     adapter.process("b", {detection(1, 45)}, 100, 100, 2000);
+    adapter.process("b", {detection(1, 46)}, 100, 100, 3000);
     check(adapter.get_camera_occupancy("b").current_occupancy == 1 &&
               adapter.get_camera_occupancy("a").current_occupancy == 1,
           "overlapping tracking IDs remain camera-scoped");
@@ -441,6 +442,11 @@ void test_configuration_validation() {
     const std::string valid = R"({
         "cameras": [{
             "camera_id": "cam",
+            "daily_reset": {
+                "enabled": true,
+                "timezone": "Asia/Kolkata",
+                "reset_time": "00:00"
+            },
             "line": {
                 "point_a": [0, 50],
                 "point_b": [100, 50]
@@ -452,7 +458,9 @@ void test_configuration_validation() {
     bool parsed = false;
     try {
         const auto config = ConfigParser::parse_json_string(valid);
-        parsed = config.cameras.size() == 1;
+        parsed = config.cameras.size() == 1 &&
+                 config.cameras.front().daily_reporting.timezone == "Asia/Kolkata" &&
+                 config.cameras.front().daily_reporting.reset_time == "00:00";
     } catch (...) {
         parsed = false;
     }
@@ -546,6 +554,165 @@ void test_persistence_restart() {
     std::filesystem::remove(path);
 }
 
+void test_daily_reporting() {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("people-counting-daily-" +
+                       std::to_string(
+                           std::chrono::steady_clock::now().time_since_epoch().count()) +
+                       ".db");
+    DailyReportingConfig kolkata;
+    kolkata.timezone = "Asia/Kolkata";
+    kolkata.reset_time = "00:00";
+
+    {
+        OccupancyManager manager(path.string());
+        manager.register_camera("kolkata", 0, false, false, kolkata);
+        manager.record_event(
+            "kolkata", 1, CountingEventType::Entry, EventSource::Line,
+            CrossingDirection::AtoB, "", 1797397200000);
+        manager.record_event(
+            "kolkata", 2, CountingEventType::Exit, EventSource::Line,
+            CrossingDirection::BtoA, "", 1797400800000);
+        manager.flush_persistence();
+
+        const auto summary = manager.get_daily_summary("kolkata", "2026-12-16");
+        check(summary.entries == 1 && summary.exits == 1 &&
+                  summary.net_occupancy_change == 0 &&
+                  summary.timezone == "Asia/Kolkata" &&
+                  summary.reset_time == "00:00",
+              "daily entries, exits, and net change");
+        check(manager.get_daily_summary("kolkata", "2026-12-17").entries == 0 &&
+                  manager.get_daily_summary("kolkata", "2026-12-17").exits == 0,
+              "empty reporting date has zero totals");
+        check(manager.get_reporting_date("kolkata", 1797359399000) == "2026-12-15" &&
+                  manager.get_reporting_date("kolkata", 1797359400000) == "2026-12-16",
+              "Kolkata midnight boundary is timezone-aware");
+
+        DailyReportingConfig new_york;
+        new_york.timezone = "America/New_York";
+        manager.register_camera("new-york", 0, false, false, new_york);
+        check(manager.get_reporting_date("new-york", 1797309000000) == "2026-12-14" &&
+                  manager.get_reporting_date("new-york", 1797312600000) == "2026-12-15",
+              "UTC timestamps convert to configured timezone");
+
+        DailyReportingConfig spring;
+        spring.timezone = "America/New_York";
+        spring.reset_time = "03:00";
+        manager.register_camera("spring", 0, false, false, spring);
+        check(manager.get_reporting_date("spring", 1772953199000) == "2026-03-07" &&
+                  manager.get_reporting_date("spring", 1772953200000) == "2026-03-08",
+              "spring daylight-saving transition changes the reporting offset");
+
+        DailyReportingConfig fall;
+        fall.timezone = "America/New_York";
+        fall.reset_time = "01:30";
+        manager.register_camera("fall", 0, false, false, fall);
+        check(manager.get_reporting_date("fall", 1793511000000) == "2026-11-01" &&
+                  manager.get_reporting_date("fall", 1793514599000) == "2026-10-31",
+              "fall daylight-saving transition changes the reporting offset");
+
+        DailyReportingConfig utc;
+        utc.timezone = "UTC";
+        manager.register_camera("utc", 0, false, false, utc);
+        manager.record_event(
+            "utc", 3, CountingEventType::Exit, EventSource::Line,
+            CrossingDirection::BtoA, "", 1797400800000);
+        const auto aggregate =
+            manager.get_aggregated_daily_summary("2026-12-16");
+        const bool aggregate_matches =
+            aggregate.camera_count == 5 &&
+            aggregate.entries == 1 &&
+            aggregate.exits == 2 &&
+            aggregate.net_occupancy_change == -1;
+        if (!aggregate_matches) {
+            std::cerr << "aggregate: cameras=" << aggregate.camera_count
+                      << " entries=" << aggregate.entries
+                      << " exits=" << aggregate.exits
+                      << " net=" << aggregate.net_occupancy_change << '\n';
+        }
+        check(aggregate_matches,
+              "daily summaries aggregate cameras without duplicate counting");
+
+        DailyReportingConfig disabled;
+        disabled.enabled = false;
+        manager.register_camera("disabled", 2, false, false, disabled);
+        manager.record_event(
+            "disabled", 4, CountingEventType::Entry, EventSource::Line,
+            CrossingDirection::AtoB, "", 1797397200000);
+        const auto disabled_summary = manager.get_daily_summary("disabled");
+        check(disabled_summary.entries == 1 &&
+                  disabled_summary.exits == 0 &&
+                  disabled_summary.net_occupancy_change == 1,
+              "disabled daily reset uses lifetime totals");
+    }
+
+    {
+        OccupancyManager restarted(path.string());
+        restarted.register_camera("kolkata", 0, false, false, kolkata);
+        const auto summary = restarted.get_daily_summary("kolkata", "2026-12-16");
+        check(summary.entries == 1 && summary.exits == 1 &&
+                  summary.net_occupancy_change == 0,
+              "daily history restores after restart");
+    }
+
+    bool invalid_timezone_rejected = false;
+    try {
+        OccupancyManager manager(path.string());
+        DailyReportingConfig invalid;
+        invalid.timezone = "Invalid/Timezone";
+        manager.register_camera("invalid", 0, false, false, invalid);
+    } catch (const std::runtime_error&) {
+        invalid_timezone_rejected = true;
+    }
+    check(invalid_timezone_rejected, "unavailable reporting timezone is rejected");
+    std::filesystem::remove(path);
+}
+
+void test_timestamp_precision_and_ordering() {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("people-counting-timestamp-" +
+                       std::to_string(
+                           std::chrono::steady_clock::now().time_since_epoch().count()) +
+                       ".db");
+    constexpr std::int64_t base_timestamp = 1700000000123;
+    {
+        OccupancyManager manager(path.string());
+        manager.register_camera("precise", 0, false, false);
+        manager.record_event(
+            "precise", 1, CountingEventType::Entry, EventSource::Line,
+            CrossingDirection::AtoB, "", base_timestamp);
+        manager.record_event(
+            "precise", 2, CountingEventType::Entry, EventSource::Line,
+            CrossingDirection::AtoB, "", base_timestamp + 333);
+        manager.record_event(
+            "precise", 3, CountingEventType::Exit, EventSource::Line,
+            CrossingDirection::BtoA, "", base_timestamp + 777);
+        manager.flush_persistence();
+
+        const auto events = manager.get_events("precise");
+        check(events.size() == 3 &&
+                  events[0].timestamp_ms == base_timestamp + 777 &&
+                  events[1].timestamp_ms == base_timestamp + 333 &&
+                  events[2].timestamp_ms == base_timestamp &&
+                  events[2].timestamp_iso == "2023-11-14T22:13:20.123Z",
+              "millisecond timestamps are preserved in event history");
+    }
+    {
+        OccupancyManager restarted(path.string());
+        restarted.register_camera("precise", 0, false, false);
+        const auto events = restarted.get_events("precise");
+        check(events.size() == 3 &&
+                  events[0].timestamp_ms == base_timestamp + 777 &&
+                  events[1].timestamp_ms == base_timestamp + 333 &&
+                  events[2].timestamp_ms == base_timestamp &&
+                  events[0].timestamp_iso == "2023-11-14T22:13:20.900Z" &&
+                  events[1].timestamp_iso == "2023-11-14T22:13:20.456Z" &&
+                  events[2].timestamp_iso == "2023-11-14T22:13:20.123Z",
+              "restart restores millisecond chronology");
+    }
+    std::filesystem::remove(path);
+}
+
 void test_persistence_migration() {
     const auto path = std::filesystem::temp_directory_path() /
                       ("people-counting-migrate-" +
@@ -563,9 +730,11 @@ void test_persistence_migration() {
             "CREATE TABLE occupancy_events("
             "event_id TEXT PRIMARY KEY, camera_id TEXT NOT NULL, track_id INTEGER NOT NULL,"
             "event_type TEXT NOT NULL, timestamp TEXT NOT NULL, occupancy INTEGER NOT NULL);"
-            "INSERT INTO occupancy_state VALUES('legacy',10,1,0);"
+            "INSERT INTO occupancy_state VALUES('legacy',10,2,0);"
             "INSERT INTO occupancy_events VALUES("
-            "'legacy-entry','legacy',9,'ENTRY','2026-12-15T18:29:00Z',11);";
+            "'legacy-entry','legacy',9,'ENTRY','2026-12-15T18:29:00.123Z',11);"
+            "INSERT INTO occupancy_events VALUES("
+            "'legacy-entry-later','legacy',10,'ENTRY','2026-12-15T18:29:00.456Z',12);";
         check(sqlite3_exec(database, schema, nullptr, nullptr, nullptr) == SQLITE_OK,
               "legacy persistence schema created");
         sqlite3_close(database);
@@ -579,10 +748,15 @@ void test_persistence_migration() {
         PeopleCountingProcessor processor(config);
         const auto snapshot = processor.get_camera_snapshot("legacy");
         check(snapshot.opening_occupancy == 10 &&
-                  snapshot.total_entries == 1 &&
-                  snapshot.current_occupancy == 11 &&
-                  processor.get_events("legacy").size() == 1,
+                  snapshot.total_entries == 2 &&
+                  snapshot.current_occupancy == 12 &&
+                  processor.get_events("legacy").size() == 2,
               "legacy persistence database migrates and restores");
+        const auto events = processor.get_events("legacy");
+        check(events.front().event_id == "legacy-entry-later" &&
+                  events.front().timestamp_ms == 1797359340456 &&
+                  events.back().timestamp_ms == 1797359340123,
+              "legacy timestamp_ms values are backfilled in chronological order");
         check(processor.last_persistence_error().empty(), "legacy migration succeeds");
     }
     std::filesystem::remove(path);
@@ -661,6 +835,8 @@ int main() {
     test_configuration_validation();
 #ifdef PEOPLE_COUNTING_WITH_SQLITE
     test_persistence_restart();
+    test_daily_reporting();
+    test_timestamp_precision_and_ordering();
     test_persistence_migration();
     test_persistence_failure();
     test_invalid_persisted_data();

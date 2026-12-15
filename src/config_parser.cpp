@@ -437,6 +437,20 @@ CameraCountingConfig parse_camera_node(
     if (const auto* v = node.get("allow_negative_occupancy")) cam.allow_negative_occupancy = v->as_bool(false);
     if (const auto* v = node.get("session_only")) cam.session_only = v->as_bool(false);
     if (const auto* v = node.get("workflow_mode")) cam.workflow_mode = parse_workflow_mode(v->as_string());
+    if (const auto* daily_reset = node.get("daily_reset")) {
+        if (!daily_reset->is_object()) {
+            throw std::runtime_error("Camera daily_reset configuration must be an object.");
+        }
+        if (const auto* v = daily_reset->get("enabled")) {
+            cam.daily_reporting.enabled = v->as_bool(true);
+        }
+        if (const auto* v = daily_reset->get("timezone")) {
+            cam.daily_reporting.timezone = v->as_string(cam.daily_reporting.timezone);
+        }
+        if (const auto* v = daily_reset->get("reset_time")) {
+            cam.daily_reporting.reset_time = v->as_string(cam.daily_reporting.reset_time);
+        }
+    }
 
     if (const auto* line = node.get("line")) {
         if (!line->is_object()) {

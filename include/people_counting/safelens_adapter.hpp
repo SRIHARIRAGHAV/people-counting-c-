@@ -38,7 +38,7 @@ public:
         std::string event_id{};
         std::string event_type{};     // "PEOPLE_ENTRY", "PEOPLE_EXIT", "ZONE_ENTER", "ZONE_EXIT"
         std::string camera_id{};
-        std::string timestamp_iso{};  // UTC ISO 8601 (YYYY-MM-DDTHH:MM:SSZ)
+        std::string timestamp_iso{};  // UTC ISO 8601 (YYYY-MM-DDTHH:MM:SS.mmmZ)
         std::string json_payload{};
         CountingEvent raw_event{};
         OccupancySnapshot camera_occupancy{};
@@ -96,6 +96,14 @@ public:
     void reset_camera(const std::string& camera_id);
     OccupancySnapshot get_camera_occupancy(const std::string& camera_id) const;
     AggregatedOccupancy get_aggregated_occupancy() const;
+    DailyOccupancySummary get_daily_summary(
+        const std::string& camera_id,
+        const std::string& reporting_date = "") const;
+    std::string get_reporting_date(
+        const std::string& camera_id,
+        std::int64_t timestamp_ms) const;
+    AggregatedDailyOccupancySummary get_aggregated_daily_summary(
+        const std::string& reporting_date = "") const;
     std::string last_persistence_error() const;
     void flush_persistence();
 

@@ -1,0 +1,41 @@
+{
+  "persistence_path": "",
+  "cameras": [
+    {
+      "camera_id": "parity-line",
+      "line": {
+        "line_id": "line-main",
+        "point_a": [0, 50],
+        "point_b": [100, 50],
+        "dead_zone": 0,
+        "crossing_confirmation_frames": 2,
+        "lost_track_frames": 30
+      },
+      "entry_direction": "a_to_b",
+      "exit_direction": "b_to_a",
+      "duplicate_prevention": {
+        "enabled": true,
+        "cooldown_seconds": 0
+      }
+    },
+    {
+      "camera_id": "parity-zone",
+      "line": {
+        "enabled": false
+      },
+      "workflow_mode": "polygon_only",
+      "polygons": [
+        {
+          "region_id": "zone-main",
+          "name": "Main Zone",
+          "vertices": [[0, 0], [100, 0], [100, 100], [0, 100]],
+          "evaluation_mode": "hybrid",
+          "overlap_threshold": 0.2,
+          "enter_confirmation_frames": 1,
+          "exit_confirmation_frames": 1,
+          "lost_grace_frames": 2
+        }
+      ]
+    }
+  ]
+}

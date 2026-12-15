@@ -1,0 +1,17 @@
+{
+  "line": [
+    {"timestamp_ms": 1000, "track_id": 7, "y": 10},
+    {"timestamp_ms": 2000, "track_id": 7, "y": 35},
+    {"timestamp_ms": 3000, "track_id": 7, "y": 45},
+    {"timestamp_ms": 4000, "track_id": 7, "y": 46},
+    {"timestamp_ms": 5000, "track_id": 7, "y": 10},
+    {"timestamp_ms": 6000, "track_id": 7, "y": 10},
+    {"timestamp_ms": 7000, "track_id": 7, "y": 45}
+  ],
+  "zone": [
+    {"timestamp_ms": 1000, "track_id": 3, "y": 20},
+    {"timestamp_ms": 2000, "track_id": 3, "y": 20},
+    {"timestamp_ms": 3000, "track_id": 3, "y": 120},
+    {"timestamp_ms": 4000, "track_id": 3, "y": 120}
+  ]
+}

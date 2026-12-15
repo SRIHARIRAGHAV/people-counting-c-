@@ -53,6 +53,38 @@ The parity fixture is shared by Python and C++:
 - `tests/parity_config.json`
 - `tests/parity_vectors.json`
 
+## Recorded-video Python/C++ parity validation
+
+The complete pipeline exports Python YOLO11/Ultralytics tracking output once,
+replays that exact fixture through Python and C++, and generates a run-specific
+report.
+
+Ubuntu:
+
+```bash
+./scripts/run_parity_validation.sh \
+  --video "/path/to/test_video.mp4" \
+  --weights "/path/to/best.pt" \
+  --python-config "/path/to/config.yaml" \
+  --cpp-config "configs/config.json" \
+  --device cpu
+```
+
+Windows:
+
+```powershell
+.\scripts\run_parity_validation.ps1 `
+  -Video "D:\Videos\test_video.mp4" `
+  -Weights "D:\Models\best.pt" `
+  -PythonConfig "D:\people-counting\configs\config.yaml" `
+  -CppConfig "configs\config.json" `
+  -Device cpu
+```
+
+Reports are written to `reports/parity_runs/<run_id>/`. See
+`docs/recorded-video-parity-validation.md` for the fixture schema, comparison
+rules, and troubleshooting.
+
 ## Integration contract
 
 `SafeLensPeopleCountingPostProcessor` accepts:

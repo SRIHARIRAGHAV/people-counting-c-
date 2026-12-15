@@ -25,6 +25,9 @@ public:
         int frame_width = 0,
         int frame_height = 0);
 
+    void validate_external_tracking_ids(
+        const std::vector<Detection>& detections) const;
+
     bool passes_geometric_filter(
         const BoundingBox& box,
         int frame_width,

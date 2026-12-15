@@ -362,6 +362,182 @@ void test_unique_counter_and_tracking_modes() {
     check(mixed_rejected, "mixed tracking ownership rejected");
 }
 
+void test_external_tracking_id_contract() {
+    TrackerConfig tracker_config;
+    ByteTrackManager tracker(tracker_config);
+
+    const auto external = tracker.update(
+        {detection(7, 10), detection(9, 20)}, 100, 100);
+    check(external.size() == 2 &&
+              external[0].track_id == 7 &&
+              external[1].track_id == 9,
+          "multiple external IDs remain unchanged");
+
+    const auto repeated = tracker.update(
+        {detection(7, 11), detection(9, 21)}, 100, 100);
+    check(repeated.size() == 2 &&
+              repeated[0].track_id == 7 &&
+              repeated[1].track_id == 9,
+          "external IDs remain stable across frames");
+
+    bool duplicate_rejected = false;
+    try {
+        tracker.update({detection(7, 10), detection(7, 20)}, 100, 100);
+    } catch (const std::invalid_argument& exc) {
+        duplicate_rejected =
+            std::string(exc.what()).find("Duplicate external tracking ID 7") !=
+            std::string::npos;
+    }
+    check(duplicate_rejected, "duplicate external IDs are rejected explicitly");
+
+    bool missing_rejected = false;
+    try {
+        tracker.update(
+            {detection(7, 10),
+             Detection{{40, 20, 60, 40}, 0.9, 0, -1, 1}},
+            100,
+            100);
+    } catch (const std::invalid_argument&) {
+        missing_rejected = true;
+    }
+    check(missing_rejected, "mixed external and missing IDs are rejected");
+
+    PeopleCountingConfig config;
+    CameraCountingConfig camera = line_camera("external-line");
+    camera.line.confirmation_frames = 1;
+    camera.line.lost_track_frames = 2;
+    camera.tracking.enabled = false;
+    config.cameras.push_back(camera);
+    PeopleCountingProcessor processor(config);
+
+    auto entered = processor.process(
+        "external-line", {detection(21, 10)}, 1000);
+    check(entered.valid && entered.events.empty(), "tracker-disabled initial side");
+    entered = processor.process(
+        "external-line", {detection(21, 45)}, 2000);
+    check(entered.valid &&
+              entered.events.size() == 1 &&
+              entered.events.front().track_id == 21 &&
+              entered.events.front().event_type == CountingEventType::Entry &&
+              entered.occupancy.current_occupancy == 1,
+          "external ID enters through a virtual line");
+
+    check(processor.process(
+              "external-line", {detection(21, 46)}, 3000)
+              .events.empty(),
+          "same external ID does not repeat entry");
+
+    processor.process("external-line", {}, 4000);
+    const auto reappeared = processor.process(
+        "external-line", {detection(21, 45)}, 5000);
+    check(reappeared.events.empty() &&
+              reappeared.occupancy.current_occupancy == 1,
+          "temporary disappearance preserves the same external ID");
+
+    const auto exited = processor.process(
+        "external-line", {detection(21, 10)}, 6000);
+    check(exited.events.size() == 1 &&
+              exited.events.front().event_type == CountingEventType::Exit &&
+              exited.occupancy.current_occupancy == 0,
+          "external ID exits through a virtual line");
+    check(processor.process(
+              "external-line", {detection(21, 10)}, 7000)
+              .events.empty(),
+          "same external ID does not repeat exit");
+
+    processor.release_track("external-line", 21);
+    processor.process("external-line", {detection(22, 10)}, 8000);
+    const auto reused_lifecycle = processor.process(
+        "external-line", {detection(22, 45)}, 9000);
+    check(reused_lifecycle.events.size() == 1 &&
+              reused_lifecycle.events.front().track_id == 22 &&
+              reused_lifecycle.occupancy.total_entries == 2,
+          "new external ID starts a new lifecycle");
+
+    const auto missing = processor.process(
+        "external-line",
+        {Detection{{40, 10, 60, 30}, 0.9, 0, -1, 1}},
+        10000);
+    check(!missing.valid &&
+              missing.error_message.find("External tracking IDs are required") !=
+                  std::string::npos,
+          "tracker-disabled mode rejects missing external IDs");
+
+    const auto invalid = processor.process(
+        "external-line",
+        {Detection{{40, 10, 60, 30}, 0.9, 0, -999, 1}},
+        10500);
+    check(!invalid.valid &&
+              invalid.error_message.find("External tracking IDs are required") !=
+                  std::string::npos,
+          "tracker-disabled mode rejects invalid external IDs");
+
+    const auto duplicate = processor.process(
+        "external-line", {detection(23, 10), detection(23, 20)}, 11000);
+    check(!duplicate.valid &&
+              duplicate.error_message.find("Duplicate external tracking ID 23") !=
+                  std::string::npos,
+          "tracker-disabled mode rejects duplicate external IDs");
+
+    PeopleCountingConfig polygon_config;
+    CameraCountingConfig polygon_camera;
+    polygon_camera.camera_id = "external-zone";
+    polygon_camera.line.enabled = false;
+    polygon_camera.workflow_mode = CountingWorkflowMode::PolygonOnly;
+    polygon_camera.tracking.enabled = false;
+    PolygonRegionConfig zone;
+    zone.region_id = "external-zone-region";
+    zone.vertices = {{0.0, 0.0}, {100.0, 0.0}, {100.0, 100.0}, {0.0, 100.0}};
+    zone.enter_confirmation_frames = 1;
+    zone.exit_confirmation_frames = 1;
+    zone.lost_grace_frames = 2;
+    polygon_camera.polygons.push_back(zone);
+    polygon_config.cameras.push_back(polygon_camera);
+    PeopleCountingProcessor polygon_processor(polygon_config);
+
+    const auto zone_entered = polygon_processor.process(
+        "external-zone", {detection(31, 20)}, 1000);
+    check(zone_entered.events.size() == 1 &&
+              zone_entered.events.front().event_type ==
+                  CountingEventType::RegionEnter &&
+              zone_entered.occupancy.current_occupancy == 1,
+          "external ID enters a polygon");
+    polygon_processor.process("external-zone", {}, 2000);
+    check(polygon_processor.process(
+              "external-zone", {detection(31, 21)}, 3000)
+              .events.empty(),
+          "same external ID does not repeat polygon entry");
+    polygon_processor.process("external-zone", {}, 4000);
+    const auto zone_exited = polygon_processor.process(
+        "external-zone", {}, 5000);
+    check(zone_exited.events.size() == 1 &&
+              zone_exited.events.front().event_type ==
+                  CountingEventType::RegionExit &&
+              zone_exited.occupancy.current_occupancy == 0,
+          "external ID leaves a polygon exactly once");
+
+    PeopleCountingConfig isolated_config;
+    CameraCountingConfig camera_a = line_camera("external-a");
+    CameraCountingConfig camera_b = line_camera("external-b");
+    camera_a.line.confirmation_frames = 1;
+    camera_b.line.confirmation_frames = 1;
+    camera_a.tracking.enabled = false;
+    camera_b.tracking.enabled = false;
+    isolated_config.cameras = {camera_a, camera_b};
+    PeopleCountingProcessor isolated_processor(isolated_config);
+    isolated_processor.process("external-a", {detection(41, 10)}, 1000);
+    isolated_processor.process("external-b", {detection(41, 10)}, 1000);
+    const auto isolated_a = isolated_processor.process(
+        "external-a", {detection(41, 45)}, 2000);
+    const auto isolated_b = isolated_processor.process(
+        "external-b", {detection(41, 45)}, 2000);
+    check(isolated_a.events.size() == 1 &&
+              isolated_b.events.size() == 1 &&
+              isolated_a.occupancy.current_occupancy == 1 &&
+              isolated_b.occupancy.current_occupancy == 1,
+          "same external ID remains isolated across cameras");
+}
+
 void test_multi_camera_and_adapter() {
     SafeLensPeopleCountingPostProcessor adapter;
     CameraCountingConfig a = line_camera("a");
@@ -829,6 +1005,7 @@ int main() {
     test_polygon_occupancy();
     test_occupancy_manager();
     test_unique_counter_and_tracking_modes();
+    test_external_tracking_id_contract();
     test_multi_camera_and_adapter();
     test_concurrent_cameras();
     test_deterministic_processing_time();

@@ -262,6 +262,15 @@ CountingResult PeopleCountingProcessor::process(
             return result;
         }
     } else {
+        try {
+            ctx->tracker->validate_external_tracking_ids(detections);
+        } catch (const std::invalid_argument& exc) {
+            result.valid = false;
+            result.error_message = exc.what();
+            result.occupancy = occupancy_manager_->get_camera_snapshot(camera_id);
+            result.aggregated_occupancy = occupancy_manager_->get_aggregated_occupancy();
+            return result;
+        }
         for (const auto& det : detections) {
             if (det.class_id == ctx->config.tracking.person_class_id &&
                 det.track_id >= 0 &&

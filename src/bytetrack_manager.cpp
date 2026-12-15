@@ -9,18 +9,22 @@ namespace safelens::people_counting {
 
 namespace {
 
-bool has_external_track_ids(const std::vector<Detection>& detections) noexcept {
+bool has_external_track_ids(
+    const std::vector<Detection>& detections,
+    int person_class_id) noexcept {
     for (const auto& det : detections) {
-        if (det.class_id == 0 && det.track_id >= 0) {
+        if (det.class_id == person_class_id && det.track_id >= 0) {
             return true;
         }
     }
     return false;
 }
 
-bool has_missing_track_ids(const std::vector<Detection>& detections) noexcept {
+bool has_missing_track_ids(
+    const std::vector<Detection>& detections,
+    int person_class_id) noexcept {
     for (const auto& det : detections) {
-        if (det.class_id == 0 && det.track_id < 0) {
+        if (det.class_id == person_class_id && det.track_id < 0) {
             return true;
         }
     }
@@ -147,18 +151,40 @@ std::vector<TrackedPerson> ByteTrackManager::update(
     const std::vector<Detection>& detections,
     int frame_width,
     int frame_height) {
-    const bool external_ids = has_external_track_ids(detections);
-    const bool missing_ids = has_missing_track_ids(detections);
+    const bool external_ids =
+        has_external_track_ids(detections, config_.person_class_id);
+    const bool missing_ids =
+        has_missing_track_ids(detections, config_.person_class_id);
     if (external_ids && missing_ids) {
         throw std::invalid_argument(
             "Person detections in a frame must consistently provide track_id values.");
     }
     if (external_ids) {
+        validate_external_tracking_ids(detections);
         last_tracks_ = passthrough_tracks(detections, frame_width, frame_height);
     } else {
         last_tracks_ = run_bytetrack(detections, frame_width, frame_height);
     }
     return last_tracks_;
+}
+
+void ByteTrackManager::validate_external_tracking_ids(
+    const std::vector<Detection>& detections) const {
+    std::unordered_set<int> seen_ids;
+    for (const auto& det : detections) {
+        if (det.class_id != config_.person_class_id) {
+            continue;
+        }
+        if (det.track_id < 0) {
+            throw std::invalid_argument(
+                "External tracking IDs are required for every person detection.");
+        }
+        if (!seen_ids.insert(det.track_id).second) {
+            throw std::invalid_argument(
+                "Duplicate external tracking ID " + std::to_string(det.track_id) +
+                " in one frame.");
+        }
+    }
 }
 
 std::vector<TrackedPerson> ByteTrackManager::passthrough_tracks(

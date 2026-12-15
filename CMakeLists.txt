@@ -46,6 +46,9 @@ if(PEOPLE_COUNTING_WITH_OPENCV)
     target_link_libraries(people_counting PUBLIC OpenCV::opencv_core)
 endif()
 
+add_executable(people_counting_replay tools/people_counting_replay.cpp)
+target_link_libraries(people_counting_replay PRIVATE people_counting)
+
 if(PEOPLE_COUNTING_BUILD_TESTS)
     enable_testing()
     add_executable(people_counting_tests tests/test_people_counting.cpp)

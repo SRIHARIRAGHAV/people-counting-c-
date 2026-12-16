@@ -174,3 +174,35 @@ code. See `SAFELENSAI_INTEGRATION_GAPS.md`.
 - `TEST_REPORT.md`: exact verification status
 - `SAFELENSAI_INTEGRATION_GAPS.md`: unavailable host interfaces and required
   follow-up
+- `PYTHON_CPP_PARITY_MATRIX.md`: feature-by-feature parity status and evidence
+
+## Recorded-video verification
+
+The complete configured CPU batch is:
+
+```bash
+./scripts/run_parity_validation.sh --device cpu --max-frames 0 --frame-sampling 1
+```
+
+The latest complete run covered 11 videos and 8,821 frames with zero mismatches.
+This verifies replay of the Python-exported Ultralytics tracks through C++.
+It does not verify standalone C++ YOLO inference or native SafeLensAI lifecycle,
+capture, RTSP reconnect, or event synchronization.
+
+## Operational wrapper
+
+This repository's Linux wrapper builds the module and runs C++ tests:
+
+```bash
+chmod +x build.sh stop.sh
+./build.sh
+./build.sh --build-only
+./build.sh --no-build
+./build.sh --status
+./stop.sh
+```
+
+`build.sh` intentionally does not launch a SafeLensAI executable. Native host
+startup remains unavailable until the private host repository and executable
+entry point are available. See `INTEGRATION_GUIDE.md`,
+`SAFELENSAI_INTEGRATION_GAPS.md`, and `PEOPLE_COUNTING_PORT_AUDIT.md`.

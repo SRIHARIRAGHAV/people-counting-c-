@@ -29,7 +29,7 @@
 | `utils/config_loader.py` & Python `configs/*.yaml` / camera JSON | Loads YAML/JSON config, line coordinates, directions, thresholds, camera IDs. | `config_parser.hpp` / `src/config_parser.cpp` (JSON only). | JSON parsing is ported; C++ YAML parsing and the previously claimed C++ `configs/` examples are not present. |
 | `integration/counting_api.py` (`CountingAPI`) | Read-only snapshot (`total_entries`, `total_exits`, `current_occupancy`, `active_tracks`, FPS) and event feed. | `counting_types.hpp` (`CountingResult`, `OccupancySnapshot`, `CountingEvent`) + `safelens_adapter.hpp` / `src/safelens_adapter.cpp` (`SafeLensPeopleCountingPostProcessor`). | Ported as structured C++ results & SafeLensAI callback adapter (host source pending). |
 | `main.py`, `video/video_capture.py`, `video/video_display.py`, `performance/fps_monitor.py`, `utils/terminal_output.py`, `utils/logger.py` | Standalone CLI app, RTSP/USB/file capture, OpenCV window/MP4 writer, terminal dashboard. | **Intentionally NOT ported.** SafeLensAI (`PipelineManager`, `FrameScheduler`, `ModelRouter`, `BatchBuilder`, `InferenceWorker`, Viewer Console) already owns acquisition, scheduling, inference, and lifecycle. | Excluded by SafeLensAI architecture constraints. |
-| `tests/test_counting.py`, `tests/test_direction.py`, `tests/test_persistence.py`, `tests/test_tracking.py`, `tests/test_unique_person_counter.py`, `tests/test_zone_engine.py` | Python tests cover line crossing, dead zone, turn-around, cooldown, occlusion, track reuse, occupancy clamping, multi-camera isolation. | `tests/test_people_counting.cpp` covers line/polygon/occupancy/tracking/multi-camera/persistence/configuration/concurrency and deterministic timing. `tests/verify_parity.py` consumes shared `parity_config.json` and `parity_vectors.json`. | C++ execution remains pending a C++ toolchain; Python parity passes. |
+| `tests/test_counting.py`, `tests/test_direction.py`, `tests/test_persistence.py`, `tests/test_tracking.py`, `tests/test_unique_person_counter.py`, `tests/test_zone_engine.py` | Python tests cover line crossing, dead zone, turn-around, cooldown, occlusion, track reuse, occupancy clamping, multi-camera isolation. | `tests/test_people_counting.cpp` covers line/polygon/occupancy/tracking/multi-camera/persistence/configuration/concurrency and deterministic timing. `tests/verify_parity.py` consumes shared `parity_config.json` and `parity_vectors.json`. | C++ compilation and CTest pass; Python/C++ recorded replay passes for 300 frames with zero mismatches. |
 
 ## Continuation audit
 
@@ -40,4 +40,7 @@
 - Strict JSON type/range validation, mixed tracking-owner rejection, asynchronous
   SQLite writes, session-only restore semantics, and expanded C++ tests were
   added in this continuation.
-- C++ compilation remains blocked by the absence of CMake and a C++ compiler.
+- CMake, g++ 11.4, CTest, Python 103-test suite, and bounded recorded-video replay are executable in this workspace.
+- Full CPU batch replay executed 8,821 frames across 11 configured videos.
+- The full replay exports Ultralytics tracking once and compares external IDs;
+  it does not demonstrate exact C++ Ultralytics or standalone C++ inference parity.

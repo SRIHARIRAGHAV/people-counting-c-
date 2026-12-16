@@ -362,6 +362,47 @@ void test_unique_counter_and_tracking_modes() {
     check(mixed_rejected, "mixed tracking ownership rejected");
 }
 
+void test_tracker_fallback_lifecycle() {
+    TrackerConfig tracker_config;
+    tracker_config.track_buffer = 3;
+    tracker_config.min_track_hits = 1;
+    tracker_config.track_high_thresh = 0.25;
+    tracker_config.track_low_thresh = 0.10;
+    tracker_config.new_track_thresh = 0.25;
+    tracker_config.match_thresh = 0.8;
+    tracker_config.iou_thresh = 0.45;
+    ByteTrackManager tracker(tracker_config);
+
+    const auto created = tracker.update(
+        {detection(0, 10, 0.90)}, 100, 100);
+    check(created.size() == 1,
+          "internal fallback creates a confirmed track");
+
+    const auto occluded = tracker.update({}, 100, 100);
+    check(occluded.empty(),
+          "internal fallback emits no lost track as a detection");
+
+    const auto recovered = tracker.update(
+        {detection(0, 11, 0.90)}, 100, 100);
+    check(recovered.size() == 1 &&
+              recovered.front().track_id == created.front().track_id,
+          "internal fallback recovers a track within the buffer");
+
+    const auto duplicate = tracker.update(
+        {Detection{{40.0, 10.0, 60.0, 30.0}, 0.90, 0, -1, 1},
+         Detection{{41.0, 11.0, 61.0, 31.0}, 0.89, 0, -1, 1}},
+        100,
+        100);
+    check(duplicate.size() == 2,
+          "internal fallback may create separate tracks for overlapping detections");
+
+    for (int frame = 0; frame < 5; ++frame) {
+        tracker.update({}, 100, 100);
+    }
+    check(tracker.active_track_ids().empty(),
+          "internal fallback expires tracks beyond the configured buffer");
+}
+
 void test_external_tracking_id_contract() {
     TrackerConfig tracker_config;
     ByteTrackManager tracker(tracker_config);
@@ -372,6 +413,13 @@ void test_external_tracking_id_contract() {
               external[0].track_id == 7 &&
               external[1].track_id == 9,
           "multiple external IDs remain unchanged");
+
+    Detection low_confidence = detection(11, 30, 0.01);
+    const auto external_low_confidence = tracker.update(
+        {low_confidence}, 100, 100);
+    check(external_low_confidence.size() == 1 &&
+              external_low_confidence.front().track_id == 11,
+          "external tracking IDs are not confidence-filtered");
 
     const auto repeated = tracker.update(
         {detection(7, 11), detection(9, 21)}, 100, 100);
@@ -566,6 +614,11 @@ void test_multi_camera_and_adapter() {
     check(adapter.get_camera_occupancy("b").current_occupancy == 1 &&
               adapter.get_camera_occupancy("a").current_occupancy == 1,
           "overlapping tracking IDs remain camera-scoped");
+
+    adapter.process("b", {}, 100, 100, 4000);
+    check(adapter.get_camera_occupancy("b").current_occupancy == 1 &&
+              adapter.get_camera_occupancy("a").current_occupancy == 1,
+          "a disconnected camera frame does not corrupt another camera");
 }
 
 void test_concurrent_cameras() {
@@ -1005,6 +1058,7 @@ int main() {
     test_polygon_occupancy();
     test_occupancy_manager();
     test_unique_counter_and_tracking_modes();
+    test_tracker_fallback_lifecycle();
     test_external_tracking_id_contract();
     test_multi_camera_and_adapter();
     test_concurrent_cameras();

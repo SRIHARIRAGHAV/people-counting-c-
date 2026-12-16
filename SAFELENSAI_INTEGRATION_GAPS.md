@@ -54,3 +54,16 @@ unit that:
 - CUDA/TensorRT/ONNX Runtime integration
 - Multi-camera host concurrency
 - Production performance and memory measurements
+- Actual RTSP capture/reconnect behavior
+- Full C++ internal ByteTrack replacement against Ultralytics in every sequence
+- Full 476-frame park video and all configured recorded videos
+- Native CUDA/TensorRT/ONNX model parity
+- Raw Python Ultralytics versus C++ fallback tracker parity
+- Live RTSP disconnect/reconnect behavior
+
+## Full recorded-video evidence
+
+The complete CPU batch completed 11 videos and 8,821 sampled frames with zero
+Python/C++ external-track counting mismatches. This demonstrates replay parity
+for the exported Ultralytics tracks and counting configuration only. It does
+not demonstrate standalone C++ model inference or native SafeLensAI operation.

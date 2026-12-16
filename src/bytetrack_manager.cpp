@@ -189,8 +189,8 @@ void ByteTrackManager::validate_external_tracking_ids(
 
 std::vector<TrackedPerson> ByteTrackManager::passthrough_tracks(
     const std::vector<Detection>& detections,
-    int frame_width,
-    int frame_height) {
+    int,
+    int) {
     std::vector<TrackedPerson> result;
     std::unordered_set<int> seen_ids;
     std::unordered_set<int> emitted_ids;
@@ -199,10 +199,10 @@ std::vector<TrackedPerson> ByteTrackManager::passthrough_tracks(
         if (det.class_id != config_.person_class_id) {
             continue;
         }
-        if (det.track_id < 0 || !passes_geometric_filter(det.box, frame_width, frame_height)) {
-            continue;
-        }
-        if (det.confidence < config_.track_low_thresh) {
+        // Python update_tracks() passes externally supplied detections through
+        // as tracking results. It does not apply detector/geometric or
+        // confidence filters in this ownership mode.
+        if (det.track_id < 0 || !det.box.is_valid()) {
             continue;
         }
         seen_ids.insert(det.track_id);

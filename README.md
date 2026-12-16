@@ -59,31 +59,55 @@ The complete pipeline exports Python YOLO11/Ultralytics tracking output once,
 replays that exact fixture through Python and C++, and generates a run-specific
 report.
 
-Ubuntu:
+Edit `configs/parity_config.yaml` first. Set `input.video` and `input.weights`
+to existing files. `input.video` may be one path or a YAML list of paths;
+each listed video is validated and processed independently, including paths
+with spaces. Choose `execution.device` as `cpu` or `cuda`. The YAML also
+contains Python/C++ project and counting configuration paths, report location,
+and validation switches.
+
+The exporter stores the single-camera ID in the fixture manifest rather than
+repeating it on each frame. The C++ config must contain a matching camera ID
+and equivalent counting settings; the configured `tests/parity_config.json`
+includes the reference `camera_01` settings as well as the synthetic test
+cameras.
+
+Ubuntu single-command execution:
 
 ```bash
-./scripts/run_parity_validation.sh \
-  --video "/path/to/test_video.mp4" \
-  --weights "/path/to/best.pt" \
-  --python-config "/path/to/config.yaml" \
-  --cpp-config "configs/config.json" \
-  --device cpu
+./scripts/run_parity_validation.sh
 ```
 
-Windows:
+The launcher loads the YAML relative to its own location, so it works from any
+current directory. It validates configured paths and dependencies before
+inference. Reports are written to `reports/parity_runs/<run_id>/`; previous
+runs are retained. For a video list, each video's fixture, results, log, and
+parity report are isolated in a numbered subdirectory, with `summary.json` and
+`summary.md` at the batch run root. The summary records each video as PASS,
+FAIL, PARTIAL, or ERROR and includes its frame and mismatch counts. The actual
+C++ counting config is `tests/parity_config.json`.
+
+Optional CLI flags can override YAML settings for one run, for example:
+
+```bash
+./scripts/run_parity_validation.sh --device cpu --max-frames 300
+```
+
+Use `./scripts/run_parity_validation.sh --help` for all supported overrides.
+If YAML loading reports missing PyYAML, install it in the selected Python
+environment with `python3 -m pip install PyYAML` or install the Python
+reference project's `requirements.txt`.
+
+The Windows PowerShell runner reads the same YAML file. Update the project and
+input paths in that file for the Windows machine, then run:
 
 ```powershell
-.\scripts\run_parity_validation.ps1 `
-  -Video "D:\Videos\test_video.mp4" `
-  -Weights "D:\Models\best.pt" `
-  -PythonConfig "D:\people-counting\configs\config.yaml" `
-  -CppConfig "configs\config.json" `
-  -Device cpu
+.\scripts\run_parity_validation.ps1
 ```
 
-Reports are written to `reports/parity_runs/<run_id>/`. See
-`docs/recorded-video-parity-validation.md` for the fixture schema, comparison
-rules, and troubleshooting.
+See [docs/recorded-video-parity-validation.md](docs/recorded-video-parity-validation.md)
+for configuration fields, validation switches, report contents, and
+troubleshooting.
 
 ## Integration contract
 

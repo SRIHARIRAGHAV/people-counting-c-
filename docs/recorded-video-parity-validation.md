@@ -50,11 +50,15 @@ Schema version 1 has this shape:
 }
 ```
 
-`camera_id` is optional when the configuration has one camera. Empty frames
-remain present with an empty `detections` array. Frame indices and timestamps
-must be ordered. Duplicate or negative external IDs are rejected.
+The exporter omits `camera_id` from each frame. For this single-camera
+workflow, replay obtains it from `counting_config.camera_id` in the manifest.
+Multi-camera fixtures must declare `camera_ids` in the manifest or include a
+`camera_id` on every frame. Every selected ID must have a matching C++ camera
+configuration. Empty frames remain present with an empty `detections` array.
+Frame indices and timestamps must be ordered. Duplicate or negative external
+IDs are rejected.
 
-The exporter writes `manifest.json` separately with:
+The exporter writes `tracking_fixture.manifest.json` beside the fixture with:
 
 - video path, dimensions, FPS, frame count, sampling, and processed count;
 - model path and SHA-256;
@@ -94,7 +98,7 @@ frame.
 ```bash
 python3 /path/to/people-counting/tools/replay_tracking_fixture.py \
   --fixture /path/to/tracking_fixture.jsonl \
-  --manifest /path/to/manifest.json \
+  --manifest /path/to/tracking_fixture.manifest.json \
   --python-config /path/to/config.yaml \
   --output /path/to/python_results.json
 ```
@@ -110,7 +114,7 @@ The C++ replay loads the existing JSON counting configuration, forces
 ```bash
 ./build/people_counting_replay \
   --fixture /path/to/tracking_fixture.jsonl \
-  --manifest /path/to/manifest.json \
+  --manifest /path/to/tracking_fixture.manifest.json \
   --cpp-config /path/to/config.json \
   --output /path/to/cpp_results.json
 ```
@@ -130,46 +134,103 @@ daily-reset timezone/reset time, and polygon settings.
 The C++ replay always overrides tracking to external-ID mode. The Python
 replay does not run tracking.
 
-## Ubuntu execution
+The full launcher configuration is `configs/parity_config.yaml`. It contains:
 
-```bash
-./scripts/run_parity_validation.sh \
-  --video "/path/to/test_video.mp4" \
-  --weights "/path/to/best.pt" \
-  --python-config "/path/to/config.yaml" \
-  --cpp-config "configs/config.json" \
-  --device cuda
+- Python and C++ project roots;
+- recorded video and YOLO model weights;
+- Python YAML and C++ JSON counting configurations;
+- device, maximum frames, and frame sampling;
+- report directory and previous-run preservation;
+- Python, C++, synthetic parity, and comparison switches.
+
+Set `input.video` to either one path:
+
+```yaml
+input:
+  video: "video/recording.mp4"
 ```
 
-For a quick run:
+or a list:
+
+```yaml
+input:
+  video:
+    - "video/recording one.mp4"
+    - "video/recording two.mp4"
+```
+
+Each entry must be a string and is resolved and validated separately. Relative
+video and weights paths resolve from the C++ project root; relative Python
+config paths resolve from `project.python_root`; the C++ JSON config and
+reports directory resolve from `project.cpp_root`. Absolute paths are retained.
+Choose `execution.device` as `cpu` or `cuda`. The configured C++ config defaults
+to the existing `tests/parity_config.json`, not `configs/config.json`. It
+contains the synthetic parity cameras and the `camera_01` configuration used
+by the recorded-video reference config. Replay outputs only the camera IDs
+selected by the fixture manifest and rejects IDs that have no matching C++
+camera configuration.
+
+## Ubuntu single-command execution
 
 ```bash
-./scripts/run_parity_validation.sh \
-  --video "/path/to/test_video.mp4" \
-  --weights "/path/to/best.pt" \
-  --python-config "/path/to/config.yaml" \
-  --cpp-config "configs/config.json" \
-  --device cpu \
-  --max-frames 300 \
-  --frame-sampling 1
+cd /home/prodisyn_innovations/hari/people-counting-c++
+./scripts/run_parity_validation.sh
 ```
+
+The runner reads the YAML relative to its own location and can also be started
+from another working directory. It validates all paths and settings before
+model inference, creates a unique run directory and `execution.log`, and
+retains previous runs. A single video uses the run directory directly. A list
+gets a numbered child directory per video so outputs cannot overwrite one
+another; a missing or failed video does not prevent later entries from being
+processed. Batch runs create `summary.json` and `summary.md` at the run root,
+with each video's frame count, PASS/FAIL/PARTIAL/ERROR verdict, mismatch count,
+and failure reason. Reports are placed under
+`reports/parity_runs/<run_id>/`.
+
+CLI values remain available as one-run overrides, for example:
+
+```bash
+./scripts/run_parity_validation.sh --device cpu --max-frames 300
+```
+
+Use `--help` for the complete override list. A configured test switch set to
+false is logged as `SKIPPED` and is not reported as passing. Disabling result
+comparison still writes JSON and Markdown reports whose verdict is `SKIPPED`.
 
 ## Windows execution
 
+The PowerShell runner reads the same `configs/parity_config.yaml`. Edit the
+project, input, and configuration paths in the YAML for the Windows machine,
+then run:
+
 ```powershell
-.\scripts\run_parity_validation.ps1 `
-  -Video "D:\Videos\test_video.mp4" `
-  -Weights "D:\Models\best.pt" `
-  -PythonConfig "D:\people-counting\configs\config.yaml" `
-  -CppConfig "configs\config.json" `
-  -Device cpu
+.\scripts\run_parity_validation.ps1
 ```
+
+## Troubleshooting
+
+- A video entry or `input.weights` does not exist: correct the corresponding
+  paths in `configs/parity_config.yaml`. In a batch run, each missing video is
+  recorded as ERROR with its exact path while other entries continue.
+- `Manifest declares camera_id ... but the C++ configuration has no matching
+  camera`: add a matching camera configuration with the intended line and
+  reporting settings, or correct the fixture/configuration pair.
+- Fixture schema errors include the fixture path, JSONL line, frame index when
+  available, required field, expected type, and actual value/structure.
+- `PyYAML is required`: install PyYAML in the selected Python environment with
+  `python3 -m pip install PyYAML`; the Python reference project's
+  `requirements.txt` already includes it.
+- Other Python imports are missing: install the Python reference project's
+  `requirements.txt` in the environment selected by the runner.
+- The configured `project.cpp_root` must identify the project containing the
+  launcher. Relative C++ and report paths are constrained to that project.
 
 ## Output files
 
 Each run creates `reports/parity_runs/<run_id>/` containing:
 
-- `manifest.json`
+- `tracking_fixture.manifest.json`
 - `tracking_fixture.jsonl`
 - `python_results.json`
 - `cpp_results.json`
@@ -177,6 +238,9 @@ Each run creates `reports/parity_runs/<run_id>/` containing:
 - `parity_report.md`
 - `execution.log`
 - `test_results.json`
+
+For multi-video runs, the per-video files are under numbered child directories.
+The batch root additionally contains `summary.json` and `summary.md`.
 
 ## Comparison methodology
 
@@ -191,6 +255,10 @@ The comparator checks:
 
 Event IDs are not compared because Python UUIDs and C++ deterministic IDs are
 implementation-specific and are not required for counting parity.
+The Markdown report also shows per-camera entry/exit totals, occupancy, unique
+people, event counts, and daily summary values; the JSON report includes those
+snapshots and historical summaries. A skipped or unrun validation stage makes
+the overall verdict `PARTIAL`, not `PASS`.
 
 ## Numeric tolerances
 

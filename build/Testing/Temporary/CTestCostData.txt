@@ -1,2 +1,0 @@
-people_counting_tests 12 0.0124045
----

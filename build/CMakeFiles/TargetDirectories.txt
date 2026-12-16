@@ -1,5 +1,0 @@
-/home/prodisyn_innovations/hari/people-counting-c++/build/CMakeFiles/people_counting.dir
-/home/prodisyn_innovations/hari/people-counting-c++/build/CMakeFiles/people_counting_tests.dir
-/home/prodisyn_innovations/hari/people-counting-c++/build/CMakeFiles/test.dir
-/home/prodisyn_innovations/hari/people-counting-c++/build/CMakeFiles/edit_cache.dir
-/home/prodisyn_innovations/hari/people-counting-c++/build/CMakeFiles/rebuild_cache.dir

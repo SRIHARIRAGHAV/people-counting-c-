@@ -1,0 +1,52 @@
+# CMake and native build output
+/build/
+/cmake-build-*/
+/out/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+
+# Python environments, bytecode, and test/tool caches
+/venv/
+/.venv/
+/env/
+/ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+
+# Generated parity reports and local persistence data
+/reports/parity_runs/
+/video/*.mp4
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.log
+
+# IDE, operating-system, and temporary files
+.idea/
+.vs/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.tmp

@@ -1,0 +1,38 @@
+project:
+  python_root: "/home/prodisyn_innovations/hari/people-counting"
+  cpp_root: "/home/prodisyn_innovations/hari/people-counting-c++"
+
+input:
+  video:
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/park_video.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/crowd_1.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/crowd_2.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/Dense crowd.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/few_persons.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/low crowd 1.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/low crowd.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/One person.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/video3.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/video6.mp4"
+    - "/home/prodisyn_innovations/hari/people-counting-c++/video/video15.mp4"
+
+  weights: "/home/prodisyn_innovations/hari/people-counting/models/wider_yolo11n_best.pt"
+
+configuration:
+  python_config: "/home/prodisyn_innovations/hari/people-counting/configs/config.yaml"
+  cpp_config: "tests/parity_config.json"
+
+execution:
+  device: "cuda"
+  max_frames: 0
+  frame_sampling: 1
+
+output:
+  reports_directory: "reports/parity_runs"
+  preserve_previous_runs: true
+
+validation:
+  run_python_tests: true
+  run_cpp_tests: true
+  run_synthetic_parity_tests: true
+  compare_results: true

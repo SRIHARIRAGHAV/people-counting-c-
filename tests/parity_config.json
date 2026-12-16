@@ -36,6 +36,30 @@
           "lost_grace_frames": 2
         }
       ]
+    },
+    {
+      "camera_id": "camera_01",
+      "initial_occupancy": 0,
+      "allow_negative_occupancy": false,
+      "line": {
+        "line_id": "line_01",
+        "point_a": [320, 360],
+        "point_b": [320, 720],
+        "dead_zone": 8.0,
+        "crossing_confirmation_frames": 2,
+        "lost_track_frames": 30
+      },
+      "entry_direction": "a_to_b",
+      "exit_direction": "b_to_a",
+      "duplicate_prevention": {
+        "enabled": true,
+        "cooldown_seconds": 3.0
+      },
+      "daily_reset": {
+        "enabled": true,
+        "timezone": "Asia/Kolkata",
+        "reset_time": "00:00"
+      }
     }
   ]
 }

@@ -73,6 +73,7 @@ def compare_frame(
         "frame_height",
         "active_track_ids",
         "active_person_count",
+        "unique_person_count",
     )
     for field in exact_fields:
         if python_frame.get(field) != cpp_frame.get(field):
@@ -279,6 +280,30 @@ def compare_camera(
     return polygon_status == "NOT_COMPARABLE"
 
 
+def camera_snapshot(camera: dict[str, Any], is_python: bool) -> dict[str, Any]:
+    daily = camera.get("daily_summary", {})
+    return {
+        "total_entries": camera.get("total_entries"),
+        "total_exits": camera.get("total_exits"),
+        "current_occupancy": camera.get("current_occupancy"),
+        "unique_person_count": camera.get("unique_person_count"),
+        "event_count": len(camera.get("events", [])),
+        "daily_summary": {
+            "reporting_date": daily.get("reporting_date"),
+            "entries": daily.get("today_entries" if is_python else "entries"),
+            "exits": daily.get("today_exits" if is_python else "exits"),
+            "net_occupancy_change": daily.get("net_occupancy_change"),
+            "timezone": daily.get("timezone"),
+            "reset_time": daily.get("reset_time"),
+        },
+        "historical_daily_summaries": camera.get(
+            "historical_daily_summaries",
+            {},
+        ),
+        "polygon_status": camera.get("polygon", {}).get("status", "UNKNOWN"),
+    }
+
+
 def version_of(module_name: str) -> str:
     try:
         module = __import__(module_name)
@@ -293,6 +318,7 @@ def markdown_report(
 ) -> str:
     execution = report["execution"]
     results = report["results"]
+    camera_comparisons = report.get("camera_comparisons", [])
     lines = [
         "# Recorded-Video Counting Parity Report",
         "",
@@ -324,15 +350,66 @@ def markdown_report(
         f"- Daily reporting: {results['daily_reporting']}",
         f"- Polygon comparison: {results['polygon_comparison']}",
         "",
-        "## Numeric tolerances",
+        "## Counting results by camera",
         "",
-        f"- Bounding-box absolute tolerance: {TOLERANCES['bounding_box_abs']}",
-        f"- Confidence absolute tolerance: {TOLERANCES['confidence_abs']}",
-        "- Tracking IDs, frame numbers, timestamps, directions, and counts: exact.",
-        "",
-        "## Mismatches",
-        "",
+        "| Camera | Entries (Python/C++) | Exits (Python/C++) | Occupancy (Python/C++) | Unique people (Python/C++) | Events (Python/C++) | Daily summary (Python/C++) |",
+        "|---|---:|---:|---:|---:|---:|---|",
     ]
+    for comparison in camera_comparisons:
+        python_camera = comparison.get("python") or {}
+        cpp_camera = comparison.get("cpp") or {}
+        python_daily = python_camera.get("daily_summary", {})
+        cpp_daily = cpp_camera.get("daily_summary", {})
+        lines.append(
+            "| {camera} | {py_entries}/{cpp_entries} | {py_exits}/{cpp_exits} "
+            "| {py_occupancy}/{cpp_occupancy} | {py_unique}/{cpp_unique} "
+            "| {py_events}/{cpp_events} | {py_daily}/{cpp_daily} |".format(
+                camera=comparison["camera_id"],
+                py_entries=python_camera.get("total_entries", "N/A"),
+                cpp_entries=cpp_camera.get("total_entries", "N/A"),
+                py_exits=python_camera.get("total_exits", "N/A"),
+                cpp_exits=cpp_camera.get("total_exits", "N/A"),
+                py_occupancy=python_camera.get("current_occupancy", "N/A"),
+                cpp_occupancy=cpp_camera.get("current_occupancy", "N/A"),
+                py_unique=python_camera.get("unique_person_count", "N/A"),
+                cpp_unique=cpp_camera.get("unique_person_count", "N/A"),
+                py_events=python_camera.get("event_count", "N/A"),
+                cpp_events=cpp_camera.get("event_count", "N/A"),
+                py_daily=(
+                    f"{python_daily.get('reporting_date', 'N/A')}: "
+                    f"{python_daily.get('entries', 'N/A')}/"
+                    f"{python_daily.get('exits', 'N/A')}, net "
+                    f"{python_daily.get('net_occupancy_change', 'N/A')} "
+                    f"({python_daily.get('timezone', 'N/A')})"
+                ),
+                cpp_daily=(
+                    f"{cpp_daily.get('reporting_date', 'N/A')}: "
+                    f"{cpp_daily.get('entries', 'N/A')}/"
+                    f"{cpp_daily.get('exits', 'N/A')}, net "
+                    f"{cpp_daily.get('net_occupancy_change', 'N/A')} "
+                    f"({cpp_daily.get('timezone', 'N/A')})"
+                ),
+            )
+        )
+    if not camera_comparisons:
+        lines.append("| None | N/A | N/A | N/A | N/A | N/A | N/A |")
+    lines.extend(
+        [
+            "",
+            "Daily values are entries/exits for the reporting date shown in each "
+            "camera's result JSON. Historical daily summaries are included in "
+            "`parity_report.json`.",
+            "",
+            "## Numeric tolerances",
+            "",
+            f"- Bounding-box absolute tolerance: {TOLERANCES['bounding_box_abs']}",
+            f"- Confidence absolute tolerance: {TOLERANCES['confidence_abs']}",
+            "- Tracking IDs, frame numbers, timestamps, directions, and counts: exact.",
+            "",
+            "## Mismatches",
+            "",
+        ]
+    )
     if report["mismatches"]:
         for mismatch in report["mismatches"]:
             lines.append(
@@ -482,11 +559,43 @@ def main() -> int:
                     ),
                 }
             )
+        validation_statuses = (
+            results["python_tests"],
+            results["cpp_tests"],
+            results["synthetic_tests"],
+        )
+        if any(
+            str(status).upper() in {"FAIL", "ERROR"}
+            for status in validation_statuses
+        ):
+            verdict = "FAIL"
+        elif verdict == "PASS" and any(
+            str(status).upper() != "PASS" for status in validation_statuses
+        ):
+            verdict = "PARTIAL"
         report = {
             "schema_version": 1,
             "verdict": verdict,
             "execution": execution,
             "results": results,
+            "camera_comparisons": [
+                {
+                    "camera_id": camera_id,
+                    "python": (
+                        camera_snapshot(python_cameras[camera_id], True)
+                        if camera_id in python_cameras
+                        else None
+                    ),
+                    "cpp": (
+                        camera_snapshot(cpp_cameras[camera_id], False)
+                        if camera_id in cpp_cameras
+                        else None
+                    ),
+                }
+                for camera_id in sorted(
+                    set(python_cameras) | set(cpp_cameras)
+                )
+            ],
             "mismatches": mismatches,
             "tolerances": TOLERANCES,
         }

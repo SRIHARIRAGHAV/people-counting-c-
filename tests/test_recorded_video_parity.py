@@ -17,12 +17,49 @@ PYTHON_REPLAY = PYTHON_ROOT / "tools" / "replay_tracking_fixture.py"
 COMPARE = CPP_ROOT / "tools" / "compare_parity.py"
 
 
-def detection(track_id: int, y: float, confidence: float = 0.9) -> dict:
+class TestParityRunnerManifestFilename(unittest.TestCase):
+    def test_runners_reference_the_exported_manifest_path(self) -> None:
+        fixture_path = Path("tracking_fixture.jsonl")
+        expected_manifest = fixture_path.with_suffix(".manifest.json")
+        self.assertEqual(expected_manifest.name, "tracking_fixture.manifest.json")
+
+        bash_runner = (CPP_ROOT / "scripts" / "run_parity_validation.sh").read_text(
+            encoding="utf-8"
+        )
+        powershell_runner = (
+            CPP_ROOT / "scripts" / "run_parity_validation.ps1"
+        ).read_text(encoding="utf-8")
+        exporter = (
+            PYTHON_ROOT / "tools" / "export_tracking_fixture.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            'MANIFEST="$RUN_DIR/tracking_fixture.manifest.json"',
+            bash_runner,
+        )
+        self.assertNotIn('cp "$FIXTURE.manifest.json"', bash_runner)
+        self.assertIn(
+            '$Manifest = Join-Path $RunDir "tracking_fixture.manifest.json"',
+            powershell_runner,
+        )
+        self.assertNotIn('Copy-Item "$fixture.manifest.json"', powershell_runner)
+        self.assertIn(
+            'output_path.with_suffix(".manifest.json")',
+            exporter,
+        )
+
+
+def detection(
+    track_id: int,
+    y: float,
+    confidence: float = 0.9,
+    hit_count: int = 1,
+) -> dict:
     return {
         "track_id": track_id,
         "class_id": 0,
         "confidence": confidence,
-        "hit_count": 1,
+        "hit_count": hit_count,
         "bbox": {"x1": 40.0, "y1": y, "x2": 60.0, "y2": y + 20.0},
     }
 
@@ -145,15 +182,53 @@ class TestRecordedVideoParity(unittest.TestCase):
         )
         return fixture, manifest, python_config, cpp_config
 
+    def run_cpp_replay(
+        self,
+        fixture: Path,
+        manifest: Path,
+        cpp_config: Path,
+        output: Path,
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                str(self.replay),
+                "--fixture",
+                str(fixture),
+                "--manifest",
+                str(manifest),
+                "--cpp-config",
+                str(cpp_config),
+                "--output",
+                str(output),
+            ],
+            cwd=CPP_ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
     def run_pipeline(
         self,
         frames: list[dict],
+        validation_statuses: dict[str, str] | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], dict, dict, dict]:
         fixture, manifest, python_config, cpp_config = self.write_files(frames)
         python_results = self.root / "python-results.json"
         cpp_results = self.root / "cpp-results.json"
         report_json = self.root / "report.json"
         report_md = self.root / "report.md"
+        test_results = self.root / "test-results.json"
+        test_results.write_text(
+            json.dumps(
+                validation_statuses
+                or {
+                    "python_tests": "PASS",
+                    "cpp_tests": "PASS",
+                    "synthetic_tests": "PASS",
+                }
+            ),
+            encoding="utf-8",
+        )
 
         python_run = subprocess.run(
             [
@@ -176,22 +251,11 @@ class TestRecordedVideoParity(unittest.TestCase):
         if python_run.returncode != 0:
             self.fail(python_run.stderr)
 
-        cpp_run = subprocess.run(
-            [
-                str(self.replay),
-                "--fixture",
-                str(fixture),
-                "--manifest",
-                str(manifest),
-                "--cpp-config",
-                str(cpp_config),
-                "--output",
-                str(cpp_results),
-            ],
-            cwd=CPP_ROOT,
-            text=True,
-            capture_output=True,
-            check=False,
+        cpp_run = self.run_cpp_replay(
+            fixture,
+            manifest,
+            cpp_config,
+            cpp_results,
         )
         if cpp_run.returncode != 0:
             self.fail(cpp_run.stderr)
@@ -210,13 +274,15 @@ class TestRecordedVideoParity(unittest.TestCase):
                 str(report_json),
                 "--report-md",
                 str(report_md),
+                "--test-results",
+                str(test_results),
             ],
             cwd=CPP_ROOT,
             text=True,
             capture_output=True,
             check=False,
         )
-        if comparison.returncode != 0:
+        if comparison.returncode not in (0, 1):
             self.fail(comparison.stdout + comparison.stderr)
         return (
             comparison,
@@ -260,6 +326,95 @@ class TestRecordedVideoParity(unittest.TestCase):
             cpp_results["cameras"]["camera-b"]["current_occupancy"],
             3,
         )
+        camera_a_report = next(
+            item
+            for item in report["camera_comparisons"]
+            if item["camera_id"] == "camera-a"
+        )
+        self.assertEqual(camera_a_report["python"]["total_entries"], 2)
+        self.assertEqual(camera_a_report["cpp"]["total_entries"], 2)
+        self.assertEqual(camera_a_report["python"]["event_count"], 3)
+        self.assertEqual(camera_a_report["cpp"]["event_count"], 3)
+
+    def test_empty_event_history_is_serialized(self) -> None:
+        fixture, manifest, _, cpp_config = self.write_files(
+            [frame("camera-a", 0, 1000, [])]
+        )
+        cpp_results = self.root / "cpp-results.json"
+
+        result = self.run_cpp_replay(fixture, manifest, cpp_config, cpp_results)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        replay = json.loads(cpp_results.read_text(encoding="utf-8"))
+        self.assertEqual(replay["cameras"]["camera-a"]["events"], [])
+        self.assertEqual(
+            replay["cameras"]["camera-a"]["historical_daily_summaries"],
+            {},
+        )
+        self.assertEqual(
+            replay["cameras"]["camera-b"]["historical_daily_summaries"],
+            {},
+        )
+
+    def test_exported_frame_uses_manifest_camera_id_when_omitted(self) -> None:
+        fixture, manifest, _, cpp_config = self.write_files(
+            [frame("camera-a", 0, 1000, [detection(1, 10, hit_count=7)])]
+        )
+        fixture_record = json.loads(fixture.read_text(encoding="utf-8"))
+        fixture_record.pop("camera_id")
+        fixture.write_text(json.dumps(fixture_record) + "\n", encoding="utf-8")
+        manifest_record = json.loads(manifest.read_text(encoding="utf-8"))
+        manifest_record.pop("camera_ids")
+        manifest_record["counting_config"] = {"camera_id": "camera-a"}
+        manifest.write_text(json.dumps(manifest_record), encoding="utf-8")
+        cpp_results = self.root / "cpp-results.json"
+
+        result = self.run_cpp_replay(fixture, manifest, cpp_config, cpp_results)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        replay = json.loads(cpp_results.read_text(encoding="utf-8"))
+        self.assertEqual(replay["frames"][0]["camera_id"], "camera-a")
+        self.assertEqual(
+            replay["frames"][0]["detections"][0]["hit_count"],
+            7,
+        )
+        self.assertEqual(list(replay["cameras"]), ["camera-a"])
+
+    def test_skipped_validation_is_not_a_pass_verdict(self) -> None:
+        _, _, _, report = self.run_pipeline(
+            [
+                frame("camera-a", 0, 1000, []),
+                frame("camera-b", 1, 1100, []),
+            ],
+            {
+                "python_tests": "PASS",
+                "cpp_tests": "SKIPPED",
+                "synthetic_tests": "PASS",
+            },
+        )
+
+        self.assertEqual(report["verdict"], "PARTIAL")
+        self.assertEqual(report["results"]["cpp_tests"], "SKIPPED")
+
+    def test_missing_required_frame_field_has_context(self) -> None:
+        fixture, manifest, _, cpp_config = self.write_files(
+            [frame("camera-a", 0, 1000, [])]
+        )
+        fixture_record = json.loads(fixture.read_text(encoding="utf-8"))
+        fixture_record.pop("timestamp_ms")
+        fixture.write_text(json.dumps(fixture_record) + "\n", encoding="utf-8")
+        result = self.run_cpp_replay(
+            fixture,
+            manifest,
+            cpp_config,
+            self.root / "invalid-results.json",
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(fixture), result.stderr)
+        self.assertIn("line 1 frame 0", result.stderr)
+        self.assertIn("missing required field 'timestamp_ms'", result.stderr)
+        self.assertIn("expected integer", result.stderr)
 
     def test_duplicate_and_mixed_ids_are_rejected(self) -> None:
         invalid_cases = [
